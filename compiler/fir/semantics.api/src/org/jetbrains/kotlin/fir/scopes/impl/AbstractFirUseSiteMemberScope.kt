@@ -5,16 +5,23 @@
 
 package org.jetbrains.kotlin.fir.scopes.impl
 
+import org.jetbrains.kotlin.KtFakeSourceElementKind
+import org.jetbrains.kotlin.config.LanguageFeature
 import org.jetbrains.kotlin.fir.FirSession
+import org.jetbrains.kotlin.fir.declarations.FirResolvePhase
+import org.jetbrains.kotlin.fir.declarations.isDeprecationLevelHidden
 import org.jetbrains.kotlin.fir.declarations.utils.isStatic
+import org.jetbrains.kotlin.fir.languageVersionSettings
 import org.jetbrains.kotlin.fir.resolve.ScopeSession
 import org.jetbrains.kotlin.fir.resolve.substitution.ConeSubstitutor
 import org.jetbrains.kotlin.fir.scopes.*
 import org.jetbrains.kotlin.fir.scopes.impl.FirTypeIntersectionScopeContext.ResultOfIntersection
 import org.jetbrains.kotlin.fir.symbols.impl.*
-import org.jetbrains.kotlin.fir.types.ConeClassLikeLookupTag
-import org.jetbrains.kotlin.fir.types.ConeSimpleKotlinType
+import org.jetbrains.kotlin.fir.symbols.lazyResolveToPhase
+import org.jetbrains.kotlin.fir.types.*
+import org.jetbrains.kotlin.fir.unwrapSubstitutionOverrides
 import org.jetbrains.kotlin.name.Name
+import org.jetbrains.kotlin.types.AbstractTypeChecker
 
 abstract class AbstractFirUseSiteMemberScope(
     val ownerClassLookupTag: ConeClassLikeLookupTag,
@@ -167,7 +174,19 @@ abstract class AbstractFirUseSiteMemberScope(
         for (resultOfIntersection in getFunctionsFromSupertypesByName(declaredFunctionSymbol.name)) {
             resultOfIntersection.collectDirectOverriddenForDeclared(declaredFunctionSymbol, result, this::isOverriddenFunction)
         }
-        return result
+        val candidates = result.flatMap { it.overriddenMembers }
+        val exact = selectExactHiddenReturnTypeOverride(declaredFunctionSymbol, candidates) ?: return result
+        return listOf(ResultOfIntersection.SingleMember(exact.member, exact))
+    }
+
+    override fun isOverriddenBy(
+        overrideCandidate: FirCallableSymbol<*>,
+        base: FirCallableSymbol<*>,
+    ): Boolean {
+        val directOverridden = (overrideCandidate as? FirNamedFunctionSymbol)?.let {
+            directOverriddenFunctions[it]
+        } ?: return super.isOverriddenBy(overrideCandidate, base)
+        return directOverridden.asSequence().flatMap { it.overriddenMembers }.any { it.member == base }
     }
 
     protected open fun isOverriddenFunction(
@@ -302,4 +321,40 @@ abstract class AbstractFirUseSiteMemberScope(
 
     @DelicateScopeAPI
     abstract override fun withReplacedSessionOrNull(newSession: FirSession, newScopeSession: ScopeSession): AbstractFirUseSiteMemberScope
+
+    private fun selectExactHiddenReturnTypeOverride(
+        symbol: FirNamedFunctionSymbol,
+        candidates: Collection<MemberWithBaseScope<FirNamedFunctionSymbol>>
+    ): MemberWithBaseScope<FirNamedFunctionSymbol>? {
+        if (candidates.size < 2) return null
+        if (candidates.count { !it.member.isDeprecationLevelHidden(session) } > 1) return null
+
+        symbol.lazyResolveToPhase(FirResolvePhase.TYPES)
+        if (symbol.fir.returnTypeRef.isImplicit) return null
+        val returnType = symbol.fir.returnTypeRef.coneTypeOrNull ?: return null
+
+        val matches = candidates.filter { candidate ->
+            candidate.member.lazyResolveToPhase(FirResolvePhase.TYPES)
+            if (candidate.member.unwrapSubstitutionOverrides().fir.returnTypeRef.isImplicit) return null
+            val candidateReturnType = candidate.member.fir.returnTypeRef.coneTypeOrNull ?: return null
+
+            val substitutor = buildSubstitutorForOverridesCheck(
+                symbol.fir,
+                candidate.member.fir,
+                session
+            ) ?: return null
+
+            AbstractTypeChecker.equalTypes(
+                session.typeContext,
+                substitutor.substituteOrSelf(returnType),
+                substitutor.substituteOrSelf(candidateReturnType),
+                dnnTypesEqualToFlexible = session.languageVersionSettings.supportsFeature(LanguageFeature.AllowDnnTypeOverridingFlexibleType),
+            )
+        }
+
+        return matches.singleOrNull()
+    }
 }
+
+private val FirTypeRef.isImplicit: Boolean
+    get() = (this is FirImplicitTypeRef || source?.kind == KtFakeSourceElementKind.ImplicitTypeRef)
