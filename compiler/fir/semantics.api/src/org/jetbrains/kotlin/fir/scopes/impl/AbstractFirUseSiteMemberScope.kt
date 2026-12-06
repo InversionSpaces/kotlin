@@ -22,6 +22,7 @@ import org.jetbrains.kotlin.fir.types.*
 import org.jetbrains.kotlin.fir.unwrapSubstitutionOverrides
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.AbstractTypeChecker
+import kotlin.collections.any
 
 abstract class AbstractFirUseSiteMemberScope(
     val ownerClassLookupTag: ConeClassLikeLookupTag,
@@ -169,14 +170,72 @@ abstract class AbstractFirUseSiteMemberScope(
 
     protected abstract fun collectProperties(name: Name): Collection<FirVariableSymbol<*>>
 
-    private fun computeDirectOverriddenForDeclaredFunction(declaredFunctionSymbol: FirNamedFunctionSymbol): List<ResultOfIntersection<FirNamedFunctionSymbol>> {
-        val result = mutableListOf<ResultOfIntersection<FirNamedFunctionSymbol>>()
-        for (resultOfIntersection in getFunctionsFromSupertypesByName(declaredFunctionSymbol.name)) {
-            resultOfIntersection.collectDirectOverriddenForDeclared(declaredFunctionSymbol, result, this::isOverriddenFunction)
+    private fun computeDirectOverriddenForDeclaredFunction(
+        declaredFunctionSymbol: FirNamedFunctionSymbol
+    ): List<ResultOfIntersection<FirNamedFunctionSymbol>> {
+        val groups = getFunctionsFromSupertypesByName(declaredFunctionSymbol.name)
+        val result = collectDirectOverriddenFunctions(declaredFunctionSymbol, groups, ::isOverriddenFunction)
+
+        if (result.isEmpty()) return result
+
+        val isInHiddenOverloadSet = sameSignatureDeclaredFunctions(declaredFunctionSymbol).isHiddenOverloadSet()
+        val hiddenOverloadScopes = result
+            .flatMap { it.overriddenMembers }
+            .groupBy { it.baseScope }
+            .filterValues { group -> group.map { it.member }.isHiddenOverloadSet() }
+            .keys
+        if (!isInHiddenOverloadSet && hiddenOverloadScopes.isEmpty()) return result
+
+        return collectDirectOverriddenFunctions(declaredFunctionSymbol, groups) { declared, base, baseScope ->
+            when {
+                !isOverriddenFunction(declared, base, baseScope) -> false
+                isInHiddenOverloadSet || baseScope in hiddenOverloadScopes -> hasExactlySameReturnType(declared, base)
+                else -> true
+            }
         }
-        val candidates = result.flatMap { it.overriddenMembers }
-        val exact = selectExactHiddenReturnTypeOverride(declaredFunctionSymbol, candidates) ?: return result
-        return listOf(ResultOfIntersection.SingleMember(exact.member, exact))
+    }
+
+    private fun hasExactlySameReturnType(declared: FirNamedFunctionSymbol, base: FirNamedFunctionSymbol): Boolean {
+        declared.lazyResolveToPhase(FirResolvePhase.TYPES)
+        base.lazyResolveToPhase(FirResolvePhase.TYPES)
+        if (declared.fir.returnTypeRef.isImplicit) return false
+        if (base.unwrapSubstitutionOverrides().fir.returnTypeRef.isImplicit) return false
+
+        val declaredType = declared.fir.returnTypeRef.coneTypeOrNull ?: return false
+        val baseType = base.fir.returnTypeRef.coneTypeOrNull ?: return false
+        val substitutor = buildSubstitutorForOverridesCheck(declared.fir, base.fir, session) ?: return false
+
+        return AbstractTypeChecker.equalTypes(
+            session.typeContext,
+            substitutor.substituteOrSelf(declaredType),
+            substitutor.substituteOrSelf(baseType),
+            dnnTypesEqualToFlexible = session.languageVersionSettings.supportsFeature(LanguageFeature.AllowDnnTypeOverridingFlexibleType),
+        )
+    }
+
+    private fun Collection<FirNamedFunctionSymbol>.isHiddenOverloadSet(): Boolean =
+        size >= 2 && count { !it.isDeprecationLevelHidden(session) } <= 1
+
+    private fun sameSignatureDeclaredFunctions(declared: FirNamedFunctionSymbol): List<FirNamedFunctionSymbol> {
+        val result = mutableListOf<FirNamedFunctionSymbol>()
+        declaredMemberScope.processFunctionsByName(declared.name) { other ->
+            if (other == declared || overrideChecker.isOverriddenFunction(other.fir, declared.fir)) {
+                result += other
+            }
+        }
+        return result
+    }
+
+    private fun collectDirectOverriddenFunctions(
+        declaredFunctionSymbol: FirNamedFunctionSymbol,
+        groups: List<ResultOfIntersection<FirNamedFunctionSymbol>>,
+        isOverridden: (FirNamedFunctionSymbol, FirNamedFunctionSymbol, FirTypeScope?) -> Boolean
+    ): List<ResultOfIntersection<FirNamedFunctionSymbol>> {
+        val result = mutableListOf<ResultOfIntersection<FirNamedFunctionSymbol>>()
+        for (group in groups) {
+            group.collectDirectOverriddenForDeclared(declaredFunctionSymbol, result, isOverridden)
+        }
+        return result
     }
 
     override fun isOverriddenBy(
@@ -267,12 +326,28 @@ abstract class AbstractFirUseSiteMemberScope(
     ): ProcessorAction {
         when (val directOverridden = directOverriddenMap[callableSymbol]) {
             null -> {
-                val resultOfIntersection = callablesFromSupertypes[callableSymbol.name]
-                    ?.firstOrNull { it.chosenSymbol == callableSymbol }
-                    ?: return ProcessorAction.NONE
-                for ((val overridden = member, val baseScope) in resultOfIntersection.overriddenMembers) {
-                    if (!processor(overridden, baseScope)) return ProcessorAction.STOP
+                val fromSupertypes = callablesFromSupertypes[callableSymbol.name] ?: return ProcessorAction.NONE
+                val group = fromSupertypes.firstOrNull { it.chosenSymbol == callableSymbol }
+                if (group != null) {
+                    for ((val overridden = member, val baseScope) in group.overriddenMembers) {
+                        if (!processor(overridden, baseScope)) return ProcessorAction.STOP
+                    }
+                    return ProcessorAction.NONE
                 }
+
+                val parts = when (callableSymbol) {
+                    is FirIntersectionCallableSymbol -> callableSymbol.intersections
+                    else -> listOf(callableSymbol)
+                }
+                val partialGroup = fromSupertypes.firstOrNull { candidate ->
+                    candidate.overriddenMembers.any { it.member in parts }
+                }
+                if (partialGroup != null) {
+                    for ((val member, val baseScope) in partialGroup.overriddenMembers) {
+                        if (member in parts && !processor(member, baseScope)) return ProcessorAction.STOP
+                    }
+                }
+
                 return ProcessorAction.NONE
             }
             else -> {
@@ -321,39 +396,6 @@ abstract class AbstractFirUseSiteMemberScope(
 
     @DelicateScopeAPI
     abstract override fun withReplacedSessionOrNull(newSession: FirSession, newScopeSession: ScopeSession): AbstractFirUseSiteMemberScope
-
-    private fun selectExactHiddenReturnTypeOverride(
-        symbol: FirNamedFunctionSymbol,
-        candidates: Collection<MemberWithBaseScope<FirNamedFunctionSymbol>>
-    ): MemberWithBaseScope<FirNamedFunctionSymbol>? {
-        if (candidates.size < 2) return null
-        if (candidates.count { !it.member.isDeprecationLevelHidden(session) } > 1) return null
-
-        symbol.lazyResolveToPhase(FirResolvePhase.TYPES)
-        if (symbol.fir.returnTypeRef.isImplicit) return null
-        val returnType = symbol.fir.returnTypeRef.coneTypeOrNull ?: return null
-
-        val matches = candidates.filter { candidate ->
-            candidate.member.lazyResolveToPhase(FirResolvePhase.TYPES)
-            if (candidate.member.unwrapSubstitutionOverrides().fir.returnTypeRef.isImplicit) return null
-            val candidateReturnType = candidate.member.fir.returnTypeRef.coneTypeOrNull ?: return null
-
-            val substitutor = buildSubstitutorForOverridesCheck(
-                symbol.fir,
-                candidate.member.fir,
-                session
-            ) ?: return null
-
-            AbstractTypeChecker.equalTypes(
-                session.typeContext,
-                substitutor.substituteOrSelf(returnType),
-                substitutor.substituteOrSelf(candidateReturnType),
-                dnnTypesEqualToFlexible = session.languageVersionSettings.supportsFeature(LanguageFeature.AllowDnnTypeOverridingFlexibleType),
-            )
-        }
-
-        return matches.singleOrNull()
-    }
 }
 
 private val FirTypeRef.isImplicit: Boolean

@@ -1,5 +1,5 @@
 // RUN_PIPELINE_TILL: FRONTEND
-// SCOPE_DUMP: Derived:foo, DerivedOld:foo, SubOfDerived:foo, DerivedImplicit:foo, DerivedCovariant:foo, DerivedGeneric:foo, Diamond:foo, TwoOpen:foo, TwoAbstract:foo, Derived3:foo
+// SCOPE_DUMP: Derived:foo, DerivedOld:foo, SubOfDerived:foo, DerivedImplicit:foo, DerivedCovariant:foo, DerivedGeneric:foo, Diamond:foo, TwoOpen:foo, TwoAbstract:foo, Impl:foo, DerivedWithUnrelated:foo, Derived3:foo
 
 open class Base {
     @Deprecated("", level = DeprecationLevel.HIDDEN)
@@ -12,7 +12,7 @@ open class Derived : Base() {
     override fun foo(): Long = 3
 }
 
-// Exact match is the hidden member
+// Overrides only foo(): Int, foo(): Long is inherited
 class DerivedOld : Base() {
     @Deprecated("", level = DeprecationLevel.HIDDEN)
     override fun foo(): Int = 3
@@ -24,9 +24,9 @@ class SubOfDerived : Derived() {
     override fun foo(): Int = 4
 }
 
-// Implicit return type: no selection, overrides both
+// Implicit return type: don't know what to override
 class DerivedImplicit : Base() {
-    override fun <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>foo<!>() = 5L
+    <!NOTHING_TO_OVERRIDE!>override<!> fun foo() = 5L
 }
 
 open class BaseCovariant {
@@ -35,9 +35,9 @@ open class BaseCovariant {
     open fun foo(): CharSequence = ""
 }
 
-// No exact match: no selection, overrides both
+// No exact match: don't know what to override
 class DerivedCovariant : BaseCovariant() {
-    override fun foo(): String = ""
+    <!NOTHING_TO_OVERRIDE!>override<!> fun foo(): String = ""
 }
 
 open class BaseGeneric<T> {
@@ -72,9 +72,9 @@ interface B2 {
     fun foo(): Long
 }
 
-// Overrides only B2.foo, A2.foo is inherited
+// Different supertypes, not an overload set: overrides both, mismatch with A2.foo
 class TwoOpen : A2, B2 {
-    override fun foo(): Long = 2
+    override fun foo(): <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>Long<!> = 2
 }
 
 interface A3 {
@@ -85,8 +85,32 @@ interface B3 {
     fun foo(): Long
 }
 
-// Overrides only B3.foo, abstract A3.foo is inherited
-<!ABSTRACT_MEMBER_NOT_IMPLEMENTED!>class TwoAbstract<!> : A3, B3 {
+// Different supertypes, not an overload set: overrides both, mismatch with A3.foo
+class TwoAbstract : A3, B3 {
+    override fun foo(): <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>Long<!> = 3
+}
+
+interface A4 {
+    fun foo(): Int
+}
+interface B4 {
+    fun foo(): Long
+}
+
+// Hidden overload set in the declaring class: each foo overrides only its exact match
+class Impl : A4, B4 {
+    override fun foo(): Int = 1
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Long = 2
+}
+
+interface Unrelated {
+    fun foo(x: Int) {}
+}
+
+// Compiler quirk: with several supertype scopes, intersection merges Base's foo(): Int and foo(): Long into one group
+// Overload set is still detected: overrides only foo(): Long, foo(): Int is inherited
+class DerivedWithUnrelated : Base(), Unrelated {
     override fun foo(): Long = 3
 }
 
