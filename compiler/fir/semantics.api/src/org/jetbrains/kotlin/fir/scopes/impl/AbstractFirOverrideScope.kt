@@ -9,7 +9,6 @@ import org.jetbrains.kotlin.fir.FirSession
 import org.jetbrains.kotlin.fir.declarations.*
 import org.jetbrains.kotlin.fir.scopes.FirOverrideChecker
 import org.jetbrains.kotlin.fir.scopes.FirTypeScope
-import org.jetbrains.kotlin.fir.symbols.FirBasedSymbol
 import org.jetbrains.kotlin.fir.symbols.impl.FirCallableSymbol
 import org.jetbrains.kotlin.fir.utils.exceptions.withFirEntry
 import org.jetbrains.kotlin.utils.exceptions.errorWithAttachment
@@ -26,17 +25,20 @@ abstract class AbstractFirOverrideScope(
         val overrideByBaseItem = overrideByBase[this]
         if (overrideByBaseItem != null) return overrideByBaseItem
 
-        val baseDeclaration = (this as FirBasedSymbol<*>).fir as FirCallableDeclaration
         val override = overrideCandidates.firstOrNull {
-            val overrideCandidate = (it as FirBasedSymbol<*>).fir as FirCallableDeclaration
-            overrideChecker.similarFunctionsOrBothProperties(
-                overrideCandidate,
-                baseDeclaration
-            )
+            isOverriddenBy(overrideCandidate = it, base = this)
         } // TODO: two or more overrides for one fun?
         overrideByBase[this] = override
         return override
     }
+
+    protected open fun isOverriddenBy(
+        overrideCandidate: FirCallableSymbol<*>,
+        base: FirCallableSymbol<*>,
+    ): Boolean = overrideChecker.similarFunctionsOrBothProperties(
+        overrideCandidate,
+        base
+    )
 
 }
 

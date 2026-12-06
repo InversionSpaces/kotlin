@@ -1,0 +1,106 @@
+Derived: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /Derived [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 1]
+  [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Derived [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 0]
+
+DerivedOld: 
+  [Source]: public open override fun foo(): R|kotlin/Int| from Use site scope of /DerivedOld [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 1]
+  [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /DerivedOld [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 0]
+
+SubOfDerived: 
+  [Source]: public open override fun foo(): R|kotlin/Int| from Use site scope of /SubOfDerived [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Derived [id: 1]
+      [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 1]
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /SubOfDerived [id: 0]
+    [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /Derived [id: 0]
+      [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 1]
+
+DerivedImplicit: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /DerivedImplicit [id: 0]
+  [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /DerivedImplicit [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 0]
+  [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /DerivedImplicit [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 0]
+
+DerivedCovariant: 
+  [Source]: public open override fun foo(): R|kotlin/String| from Use site scope of /DerivedCovariant [id: 0]
+  [Source]: public open fun foo(): R|kotlin/Any| from Use site scope of /DerivedCovariant [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Any| from Use site scope of /BaseCovariant [id: 0]
+  [Source]: public open fun foo(): R|kotlin/CharSequence| from Use site scope of /DerivedCovariant [id: 0]
+    [Source]: public open fun foo(): R|kotlin/CharSequence| from Use site scope of /BaseCovariant [id: 0]
+
+DerivedGeneric: 
+  [Source]: public open override fun foo(): R|kotlin/collections/List<kotlin/String>| from Use site scope of /DerivedGeneric [id: 0]
+    [SubstitutionOverride(DeclarationSite)]: public open override fun foo(): R|kotlin/collections/List<kotlin/String>| from Substitution scope for [Use site scope of /BaseGeneric] for type DerivedGeneric [id: 1]
+      [Source]: public open fun foo(): R|kotlin/collections/List<T>| from Use site scope of /BaseGeneric [id: 2]
+  [SubstitutionOverride(DeclarationSite)]: public open override fun foo(): R|kotlin/String| from Use site scope of /DerivedGeneric [id: 0]
+    [SubstitutionOverride(DeclarationSite)]: public open override fun foo(): R|kotlin/String| from Substitution scope for [Use site scope of /BaseGeneric] for type DerivedGeneric [id: 0]
+      [Source]: public open fun foo(): R|T| from Use site scope of /BaseGeneric [id: 1]
+
+Diamond: 
+  [Source]: public open override fun foo(): R|kotlin/Int| from Use site scope of /Diamond [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /A1 [id: 1]
+    [Source]: public abstract fun foo(): R|kotlin/Int| from Use site scope of /B1 [id: 2]
+
+TwoOpen: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /TwoOpen [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /A2 [id: 1]
+    [Source]: public abstract fun foo(): R|kotlin/Long| from Use site scope of /B2 [id: 2]
+
+TwoAbstract: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /TwoAbstract [id: 0]
+    [Source]: public abstract fun foo(): R|kotlin/Int| from Use site scope of /A3 [id: 1]
+    [Source]: public abstract fun foo(): R|kotlin/Long| from Use site scope of /B3 [id: 2]
+
+Impl: 
+  [Source]: public open override fun foo(): R|kotlin/Int| from Use site scope of /Impl [id: 0]
+    [Source]: public abstract fun foo(): R|kotlin/Int| from Use site scope of /A4 [id: 1]
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /Impl [id: 0]
+    [Source]: public abstract fun foo(): R|kotlin/Long| from Use site scope of /B4 [id: 1]
+
+Impl3: 
+  [Source]: public open override fun foo(): R|kotlin/Int| from Use site scope of /Impl3 [id: 0]
+    [Source]: public abstract fun foo(): R|kotlin/Int| from Use site scope of /A4 [id: 1]
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /Impl3 [id: 0]
+    [Source]: public abstract fun foo(): R|kotlin/Long| from Use site scope of /B4 [id: 1]
+  [Source]: public abstract fun foo(): R|kotlin/Short| from Use site scope of /Impl3 [id: 0]
+
+DerivedWithUnrelated: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /DerivedWithUnrelated [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 1]
+  [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /DerivedWithUnrelated [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 0]
+  [Source]: public open fun foo(x: R|kotlin/Int|): R|kotlin/Unit| from Use site scope of /DerivedWithUnrelated [id: 0]
+    [Source]: public open fun foo(x: R|kotlin/Int|): R|kotlin/Unit| from Use site scope of /Unrelated [id: 0]
+
+NoOverride: 
+  [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /NoOverride [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 0]
+  [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /NoOverride [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 0]
+  [Source]: public open fun foo(x: R|kotlin/Int|): R|kotlin/Unit| from Use site scope of /NoOverride [id: 0]
+    [Source]: public open fun foo(x: R|kotlin/Int|): R|kotlin/Unit| from Use site scope of /Unrelated [id: 0]
+
+Mixed: 
+  [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Mixed [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 0]
+  [IntersectionOverride]: public open override fun foo(): R|kotlin/Long| from Use site scope of /Mixed [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 1]
+    [Source]: public abstract fun foo(): R|kotlin/Long| from Use site scope of /OtherLong [id: 2]
+
+MixedOverride: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /MixedOverride [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base [id: 1]
+    [Source]: public abstract fun foo(): R|kotlin/Long| from Use site scope of /OtherLong [id: 2]
+  [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /MixedOverride [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base [id: 0]
+
+Derived3: 
+  [Source]: public open override fun foo(): R|kotlin/Long| from Use site scope of /Derived3 [id: 0]
+    [Source]: public open fun foo(): R|kotlin/Int| from Use site scope of /Base3 [id: 1]
+    [Source]: public open fun foo(): R|kotlin/Long| from Use site scope of /Base3 [id: 2]
+    [Source]: public open fun foo(): R|kotlin/Short| from Use site scope of /Base3 [id: 3]
+

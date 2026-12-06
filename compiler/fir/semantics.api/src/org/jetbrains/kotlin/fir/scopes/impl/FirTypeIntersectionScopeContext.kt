@@ -162,36 +162,38 @@ class FirTypeIntersectionScopeContext(
         while (allMembersWithScope.size > 1) {
             val groupWithInvisible =
                 extractBothWaysOverridable(allMembersWithScope.maxByVisibility(), allMembersWithScope, overrideChecker)
-            val group = groupWithInvisible.filter { it.isVisible() }.ifEmpty { groupWithInvisible }
-            // Since this can be called during STATUS phase, we can't use ReturnTypeCalculatorForFullBodyResolve.Default.
-            val mostSpecific = selectMostSpecificMembers(group, ReturnTypeCalculatorForFullBodyResolve.Status)
-            val nonTrivial = if (forClassUseSiteScope) {
-                // Create a non-trivial intersection override when the base methods come from different scopes,
-                // even if one of them is more specific than the others, i.e. when there is more than one method that is not subsumed.
-                // This is necessary for proper reporting of MANY_{IMPL,INTERFACES}_MEMBER_NOT_IMPLEMENTED diagnostics.
-                //
-                // It is also possible to have the opposite case (> 1 most specific member, but all members are from
-                // the same base scope), but this means there are different instantiations of the same base class,
-                // which should generally result in INCONSISTENT_TYPE_PARAMETER_VALUES errors.
-                group.size > 1 &&
-                        group.mapTo(mutableSetOf()) { it.member.fir.unwrapSubstitutionOverrides().symbol }.size > 1
-            } else {
-                // Create a non-trivial intersection override when return types should be intersected.
-                mostSpecific.size > 1
-            }
-            if (nonTrivial) {
-                // Only add non-subsumed members to list of overridden in intersection override.
-                result += ResultOfIntersection.NonTrivial(
-                    this, mostSpecific,
-                    overriddenMembers = group,
-                    containsMultipleNonSubsumed = when {
-                        forClassUseSiteScope -> group.getNonSubsumedNonPhantomOverriddenSymbols().size > 1
-                        else -> mostSpecific.getNonSubsumedNonPhantomOverriddenSymbols().size > 1
-                    },
-                )
-            } else {
-                (val member, val containingScope = baseScope) = mostSpecific.first()
-                result += ResultOfIntersection.SingleMember(member, group, containingScope)
+            val visibleGroup = groupWithInvisible.filter { it.isVisible() }.ifEmpty { groupWithInvisible }
+            for (group in splitHiddenOverloads(visibleGroup)) {
+                // Since this can be called during STATUS phase, we can't use ReturnTypeCalculatorForFullBodyResolve.Default.
+                val mostSpecific = selectMostSpecificMembers(group, ReturnTypeCalculatorForFullBodyResolve.Status)
+                val nonTrivial = if (forClassUseSiteScope) {
+                    // Create a non-trivial intersection override when the base methods come from different scopes,
+                    // even if one of them is more specific than the others, i.e. when there is more than one method that is not subsumed.
+                    // This is necessary for proper reporting of MANY_{IMPL,INTERFACES}_MEMBER_NOT_IMPLEMENTED diagnostics.
+                    //
+                    // It is also possible to have the opposite case (> 1 most specific member, but all members are from
+                    // the same base scope), but this means there are different instantiations of the same base class,
+                    // which should generally result in INCONSISTENT_TYPE_PARAMETER_VALUES errors.
+                    group.size > 1 &&
+                            group.mapTo(mutableSetOf()) { it.member.fir.unwrapSubstitutionOverrides().symbol }.size > 1
+                } else {
+                    // Create a non-trivial intersection override when return types should be intersected.
+                    mostSpecific.size > 1
+                }
+                if (nonTrivial) {
+                    // Only add non-subsumed members to list of overridden in intersection override.
+                    result += ResultOfIntersection.NonTrivial(
+                        this, mostSpecific,
+                        overriddenMembers = group,
+                        containsMultipleNonSubsumed = when {
+                            forClassUseSiteScope -> group.getNonSubsumedNonPhantomOverriddenSymbols().size > 1
+                            else -> mostSpecific.getNonSubsumedNonPhantomOverriddenSymbols().size > 1
+                        },
+                    )
+                } else {
+                    (val member, val containingScope = baseScope) = mostSpecific.first()
+                    result += ResultOfIntersection.SingleMember(member, group, containingScope)
+                }
             }
         }
 
@@ -201,6 +203,29 @@ class FirTypeIntersectionScopeContext(
         }
 
         return result
+    }
+
+    private fun <D : FirCallableSymbol<*>> splitHiddenOverloads(
+        group: List<MemberWithBaseScope<D>>
+    ): List<List<MemberWithBaseScope<D>>> {
+        if (group.size < 2 || group.first().member !is FirNamedFunctionSymbol) return listOf(group)
+        val hasHiddenOverloadSet = group.groupBy { it.baseScope }.values.any { members ->
+            members.size >= 2 && members.count { !it.member.isDeprecationLevelHidden(session) } <= 1
+        }
+        if (!hasHiddenOverloadSet) return listOf(group)
+
+        val result = mutableListOf<MutableList<MemberWithBaseScope<D>>>()
+        for (member in group) {
+            val sameReturnType = result.firstOrNull { hasExactlySameReturnType(it.first().member, member.member) }
+            if (sameReturnType != null) sameReturnType += member else result += mutableListOf(member)
+        }
+        return result
+    }
+
+    private fun hasExactlySameReturnType(a: FirCallableSymbol<*>, b: FirCallableSymbol<*>): Boolean {
+        val aType = (a.fir.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return false
+        val bType = (b.fir.returnTypeRef as? FirResolvedTypeRef)?.coneType ?: return false
+        return AbstractTypeChecker.equalTypes(session.typeContext, aType, bType)
     }
 
     private fun <D : FirCallableSymbol<*>> extractBothWaysOverridable(

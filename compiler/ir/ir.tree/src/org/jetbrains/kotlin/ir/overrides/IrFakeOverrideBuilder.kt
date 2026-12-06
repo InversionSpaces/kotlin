@@ -5,18 +5,22 @@
 
 package org.jetbrains.kotlin.ir.overrides
 
+import org.jetbrains.kotlin.builtins.StandardNames
 import org.jetbrains.kotlin.descriptors.DescriptorVisibilities
 import org.jetbrains.kotlin.descriptors.DescriptorVisibility
 import org.jetbrains.kotlin.descriptors.Modality
 import org.jetbrains.kotlin.ir.declarations.*
+import org.jetbrains.kotlin.ir.expressions.IrGetEnumValue
 import org.jetbrains.kotlin.ir.symbols.IrPropertySymbol
 import org.jetbrains.kotlin.ir.symbols.IrSimpleFunctionSymbol
 import org.jetbrains.kotlin.ir.symbols.IrSymbol
 import org.jetbrains.kotlin.ir.types.*
 import org.jetbrains.kotlin.ir.util.collectAndFilterRealOverrides
 import org.jetbrains.kotlin.ir.util.fileOrNull
+import org.jetbrains.kotlin.ir.util.findAnnotation
 import org.jetbrains.kotlin.ir.util.isClass
 import org.jetbrains.kotlin.ir.util.render
+import org.jetbrains.kotlin.name.StandardClassIds
 import org.jetbrains.kotlin.types.AbstractTypeChecker
 import org.jetbrains.kotlin.utils.filterIsInstanceAnd
 import org.jetbrains.kotlin.utils.memoryOptimizedMap
@@ -184,7 +188,7 @@ class IrFakeOverrideBuilder(
         val notOverridden = membersFromSupertypes.toMutableSet()
 
         for (fromCurrent in membersFromCurrent) {
-            val bound = extractAndBindOverridesForMember(fromCurrent, membersFromSupertypes)
+            val bound = extractAndBindOverridesForMember(fromCurrent, membersFromSupertypes, membersFromCurrent)
             notOverridden -= bound
         }
 
@@ -201,7 +205,8 @@ class IrFakeOverrideBuilder(
 
     private fun extractAndBindOverridesForMember(
         fromCurrent: IrOverridableMember,
-        membersFromSuper: List<FakeOverride>
+        membersFromSuper: List<FakeOverride>,
+        membersFromCurrent: List<IrOverridableMember>,
     ): List<FakeOverride> {
         val bound = ArrayList<FakeOverride>(membersFromSuper.size)
         val overridden = mutableSetOf<FakeOverride>()
@@ -219,6 +224,27 @@ class IrFakeOverrideBuilder(
             }
         }
 
+        if (fromCurrent is IrSimpleFunction && overridden.isNotEmpty()) {
+            val sameSignature = membersFromCurrent.filter {
+                overrideChecker.getBothWaysOverridability(
+                    MemberWithOriginal(fromCurrent),
+                    MemberWithOriginal(it),
+                ).overridable
+            }
+            val isInHiddenOverloadSet = sameSignature.isHiddenOverloadSet
+            val hiddenOverloadParents = overridden
+                .groupBy { it.original.parent }
+                .filterValues { group -> group.map { it.original }.isHiddenOverloadSet }
+                .keys
+            if (isInHiddenOverloadSet || hiddenOverloadParents.isNotEmpty()) {
+                overridden.removeAll { (override, original) ->
+                    (isInHiddenOverloadSet || original.parent in hiddenOverloadParents) &&
+                            !hasExactlySameReturnType(override, fromCurrent)
+                }
+                bound.retainAll(overridden)
+            }
+        }
+
         // because of binary incompatible changes, it's possible to have private member colliding with fake override
         // In that case we shouldn't generate fake override, but also shouldn't mark them as overridden
         if (!DescriptorVisibilities.isPrivate(fromCurrent.visibility)) {
@@ -226,6 +252,18 @@ class IrFakeOverrideBuilder(
         }
 
         return bound
+    }
+
+    private fun hasExactlySameReturnType(
+        override: IrOverridableMember,
+        fromCurrent: IrOverridableMember
+    ): Boolean {
+        val typeCheckerState = createIrTypeCheckerState(
+            IrTypeSystemContextWithAdditionalAxioms(
+                typeSystem, override.typeParameters, fromCurrent.typeParameters
+            )
+        )
+        return AbstractTypeChecker.equalTypes(typeCheckerState, override.returnType, fromCurrent.returnType)
     }
 
     // Based on findMemberWithMaxVisibility from VisibilityUtil.kt.
@@ -259,8 +297,25 @@ class IrFakeOverrideBuilder(
                 fromSuper.first(),
                 fromSuper
             )
-            createAndBindFakeOverride(overridableMembers, current, addedFakeOverrides, compatibilityMode)
+            for (group in splitHiddenOverloads(overridableMembers)) {
+                createAndBindFakeOverride(group, current, addedFakeOverrides, compatibilityMode)
+            }
         }
+    }
+
+    private fun splitHiddenOverloads(group: List<FakeOverride>): List<List<FakeOverride>> {
+        if (group.size < 2 || group.first().override !is IrSimpleFunction) return listOf(group)
+        val hasHiddenOverloadSet = group.groupBy { it.original.parent }.values.any { members ->
+            members.map { it.original }.isHiddenOverloadSet
+        }
+        if (!hasHiddenOverloadSet) return listOf(group)
+
+        val result = mutableListOf<MutableList<FakeOverride>>()
+        for (member in group) {
+            val sameReturnType = result.firstOrNull { hasExactlySameReturnType(it.first().override, member.override) }
+            if (sameReturnType != null) sameReturnType += member else result += mutableListOf(member)
+        }
+        return result
     }
 
     private fun determineModalityForFakeOverride(
@@ -479,3 +534,13 @@ private val IrOverridableMember.returnType: IrType
             getter?.returnType ?: backingField?.type
             ?: error("Property has neither getter nor backing field: ${render()}")
     }
+
+private val IrOverridableMember.isDeprecatedHidden: Boolean
+    get() {
+        val deprecated = annotations.findAnnotation(StandardNames.FqNames.deprecated) ?: return false
+        val level = deprecated.argumentMapping[StandardClassIds.Annotations.ParameterNames.deprecatedLevel]
+        return level is IrGetEnumValue && level.symbol.owner.name.asString() == DeprecationLevel.HIDDEN.name
+    }
+
+private val Collection<IrOverridableMember>.isHiddenOverloadSet: Boolean
+    get() = size >= 2 && count { !it.isDeprecatedHidden } <= 1
