@@ -1,5 +1,5 @@
 // RUN_PIPELINE_TILL: FRONTEND
-// SCOPE_DUMP: Derived:foo, DerivedOld:foo, SubOfDerived:foo, DerivedImplicit:foo, DerivedCovariant:foo, DerivedGeneric:foo, Diamond:foo, TwoOpen:foo, TwoAbstract:foo, Impl:foo, DerivedWithUnrelated:foo, Derived3:foo
+// SCOPE_DUMP: Derived:foo, DerivedOld:foo, SubOfDerived:foo, DerivedImplicit:foo, DerivedCovariant:foo, DerivedGeneric:foo, Diamond:foo, TwoOpen:foo, TwoAbstract:foo, Impl:foo, Impl3:foo, DerivedWithUnrelated:foo, NoOverride:foo, Mixed:foo, MixedOverride:foo, Derived3:foo
 
 open class Base {
     @Deprecated("", level = DeprecationLevel.HIDDEN)
@@ -104,14 +104,39 @@ class Impl : A4, B4 {
     override fun foo(): Long = 2
 }
 
+interface C4 {
+    fun foo(): Short
+}
+
+// Hidden overload set in the declaring class, third supertype is left unimplemented
+<!ABSTRACT_MEMBER_NOT_IMPLEMENTED!>class Impl3<!> : A4, B4, C4 {
+    override fun foo(): Int = 1
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Long = 2
+}
+
 interface Unrelated {
     fun foo(x: Int) {}
 }
 
-// Compiler quirk: with several supertype scopes, intersection merges Base's foo(): Int and foo(): Long into one group
-// Overload set is still detected: overrides only foo(): Long, foo(): Int is inherited
+// Several supertypes: overrides only foo(): Long, foo(): Int is inherited
 class DerivedWithUnrelated : Base(), Unrelated {
     override fun foo(): Long = 3
+}
+
+// Several supertypes, no override: Base's overloads are not merged, both are inherited
+class NoOverride : Base(), Unrelated
+
+interface OtherLong {
+    fun foo(): Long
+}
+
+// foo(): Long of Base and OtherLong is a regular intersection, hidden foo(): Int stays separate
+class Mixed : Base(), OtherLong
+
+// Overrides Base.foo(): Long and OtherLong.foo(), hidden foo(): Int is inherited
+class MixedOverride : Base(), OtherLong {
+    override fun foo(): Long = 5
 }
 
 open class Base3 {

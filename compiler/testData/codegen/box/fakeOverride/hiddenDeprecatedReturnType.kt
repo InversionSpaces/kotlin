@@ -58,6 +58,22 @@ class DerivedWithUnrelated : Base(), Unrelated {
     override fun foo(): Long = 3
 }
 
+// Several supertypes, no override: both Base's foos are inherited separately
+class NoOverride : Base(), Unrelated
+
+interface OtherLong {
+    fun foo(): Long
+}
+
+// foo(): Long of Base and OtherLong is a regular intersection, Base's hidden foo(): Int stays separate
+abstract class AbstractMixed : Base(), OtherLong
+class Mixed : AbstractMixed()
+
+// Overrides Base.foo(): Long and OtherLong.foo(), hidden foo(): Int is inherited
+class MixedOverride : Base(), OtherLong {
+    override fun foo(): Long = 5
+}
+
 // Calls the JVM method foo with the given return type, works for hidden members too
 fun Any.callFoo(returnType: Class<*>): Any? =
     javaClass.methods.single { it.name == "foo" && it.parameterTypes.isEmpty() && it.returnType == returnType }.invoke(this)
@@ -84,6 +100,16 @@ fun box(): String {
 
     if (DerivedWithUnrelated().callFoo(int) != 1) return "Fail DerivedWithUnrelated.foo(): Int"
     if (DerivedWithUnrelated().callFoo(long) != 3L) return "Fail DerivedWithUnrelated.foo(): Long"
+
+    if (NoOverride().callFoo(int) != 1) return "Fail NoOverride.foo(): Int"
+    if (NoOverride().callFoo(long) != 2L) return "Fail NoOverride.foo(): Long"
+
+    if (Mixed().callFoo(int) != 1) return "Fail Mixed.foo(): Int"
+    if ((Mixed() as OtherLong).foo() != 2L) return "Fail Mixed.foo() via OtherLong"
+
+    if (MixedOverride().callFoo(int) != 1) return "Fail MixedOverride.foo(): Int"
+    if ((MixedOverride() as OtherLong).foo() != 5L) return "Fail MixedOverride.foo() via OtherLong"
+    if ((MixedOverride() as Base).foo() != 5L) return "Fail MixedOverride.foo() via Base"
 
     return "OK"
 }

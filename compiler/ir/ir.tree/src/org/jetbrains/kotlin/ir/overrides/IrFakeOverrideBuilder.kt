@@ -297,8 +297,25 @@ class IrFakeOverrideBuilder(
                 fromSuper.first(),
                 fromSuper
             )
-            createAndBindFakeOverride(overridableMembers, current, addedFakeOverrides, compatibilityMode)
+            for (group in splitHiddenOverloads(overridableMembers)) {
+                createAndBindFakeOverride(group, current, addedFakeOverrides, compatibilityMode)
+            }
         }
+    }
+
+    private fun splitHiddenOverloads(group: List<FakeOverride>): List<List<FakeOverride>> {
+        if (group.size < 2 || group.first().override !is IrSimpleFunction) return listOf(group)
+        val hasHiddenOverloadSet = group.groupBy { it.original.parent }.values.any { members ->
+            members.map { it.original }.isHiddenOverloadSet
+        }
+        if (!hasHiddenOverloadSet) return listOf(group)
+
+        val result = mutableListOf<MutableList<FakeOverride>>()
+        for (member in group) {
+            val sameReturnType = result.firstOrNull { hasExactlySameReturnType(it.first().override, member.override) }
+            if (sameReturnType != null) sameReturnType += member else result += mutableListOf(member)
+        }
+        return result
     }
 
     private fun determineModalityForFakeOverride(

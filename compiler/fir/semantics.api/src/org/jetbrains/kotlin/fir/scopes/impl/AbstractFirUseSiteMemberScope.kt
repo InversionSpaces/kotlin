@@ -22,7 +22,6 @@ import org.jetbrains.kotlin.fir.types.*
 import org.jetbrains.kotlin.fir.unwrapSubstitutionOverrides
 import org.jetbrains.kotlin.name.Name
 import org.jetbrains.kotlin.types.AbstractTypeChecker
-import kotlin.collections.any
 
 abstract class AbstractFirUseSiteMemberScope(
     val ownerClassLookupTag: ConeClassLikeLookupTag,
@@ -326,28 +325,12 @@ abstract class AbstractFirUseSiteMemberScope(
     ): ProcessorAction {
         when (val directOverridden = directOverriddenMap[callableSymbol]) {
             null -> {
-                val fromSupertypes = callablesFromSupertypes[callableSymbol.name] ?: return ProcessorAction.NONE
-                val group = fromSupertypes.firstOrNull { it.chosenSymbol == callableSymbol }
-                if (group != null) {
-                    for ((val overridden = member, val baseScope) in group.overriddenMembers) {
-                        if (!processor(overridden, baseScope)) return ProcessorAction.STOP
-                    }
-                    return ProcessorAction.NONE
+                val resultOfIntersection = callablesFromSupertypes[callableSymbol.name]
+                    ?.firstOrNull { it.chosenSymbol == callableSymbol }
+                    ?: return ProcessorAction.NONE
+                for ((val overridden = member, val baseScope) in resultOfIntersection.overriddenMembers) {
+                    if (!processor(overridden, baseScope)) return ProcessorAction.STOP
                 }
-
-                val parts = when (callableSymbol) {
-                    is FirIntersectionCallableSymbol -> callableSymbol.intersections
-                    else -> listOf(callableSymbol)
-                }
-                val partialGroup = fromSupertypes.firstOrNull { candidate ->
-                    candidate.overriddenMembers.any { it.member in parts }
-                }
-                if (partialGroup != null) {
-                    for ((val member, val baseScope) in partialGroup.overriddenMembers) {
-                        if (member in parts && !processor(member, baseScope)) return ProcessorAction.STOP
-                    }
-                }
-
                 return ProcessorAction.NONE
             }
             else -> {
