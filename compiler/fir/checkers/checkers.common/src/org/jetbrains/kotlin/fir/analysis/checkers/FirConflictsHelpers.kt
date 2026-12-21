@@ -13,7 +13,6 @@ import org.jetbrains.kotlin.diagnostics.DiagnosticReporter
 import org.jetbrains.kotlin.diagnostics.reportOn
 import org.jetbrains.kotlin.fir.*
 import org.jetbrains.kotlin.fir.analysis.checkers.context.CheckerContext
-import org.jetbrains.kotlin.fir.analysis.checkers.declaration.isEffectivelyFinal
 import org.jetbrains.kotlin.fir.analysis.diagnostics.FirErrors
 import org.jetbrains.kotlin.fir.declarations.*
 import org.jetbrains.kotlin.fir.declarations.FirDeclarationOverloadabilityHelper.ContextParameterShadowing.*
@@ -554,15 +553,8 @@ private fun FirDeclarationCollector<*>.getConflictState(
 
     if (declaration !is FirCallableSymbol<*> || conflicting !is FirCallableSymbol<*>) return ConflictState.Conflict
 
-    val declarationIsFinal = declaration.isEffectivelyFinal()
-    val conflictingIsFinal = conflicting.isEffectivelyFinal()
-
-    if (declarationIsFinal && conflictingIsFinal) {
-        val declarationIsHidden = declaration.isDeprecationLevelHidden(session)
-        if (declarationIsHidden) return ConflictState.NoConflict
-
-        val conflictingIsHidden = conflicting.isDeprecationLevelHidden(session)
-        if (conflictingIsHidden) return ConflictState.NoConflict
+    if (declaration.isDeprecationLevelHidden(session) || conflicting.isDeprecationLevelHidden(session)) {
+        return ConflictState.NoConflict
     }
 
     if (declaration !is FirEnumEntrySymbol &&
