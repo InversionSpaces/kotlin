@@ -81,6 +81,34 @@ class MixedOverride : Base(), OtherLong {
     override fun foo(): Long = 5
 }
 
+// Inherits Base's hidden overload set without declaring anything
+open class Silent : Base()
+
+// Overrides only foo(): Long, hidden foo(): Int is inherited
+class SubOfSilent : Silent() {
+    override fun foo(): Long = 3
+}
+
+// Overrides only hidden foo(): Int, foo(): Long is inherited
+class SubOfSilentHidden : Silent() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 10
+}
+
+open class SilentGeneric : BaseGeneric<String>("a")
+
+// Overrides only substituted foo(): List<String>
+class SubOfSilentGeneric : SilentGeneric() {
+    override fun foo(): List<String> = listOf("b")
+}
+
+open class SilentMixed : Base(), OtherLong
+
+// Overrides the intersection of Base.foo(): Long and OtherLong.foo(), hidden foo(): Int is inherited
+class SubOfSilentMixed : SilentMixed() {
+    override fun foo(): Long = 5
+}
+
 fun box(): String {
     if ((Derived() as IInt).foo() != 1) return "Fail Derived.foo(): Int"
     if (Derived().foo() != 3L) return "Fail Derived.foo(): Long"
@@ -110,6 +138,20 @@ fun box(): String {
     if ((MixedOverride() as IInt).foo() != 1) return "Fail MixedOverride.foo(): Int"
     if ((MixedOverride() as OtherLong).foo() != 5L) return "Fail MixedOverride.foo() via OtherLong"
     if ((MixedOverride() as Base).foo() != 5L) return "Fail MixedOverride.foo() via Base"
+
+    if ((SubOfSilent() as IInt).foo() != 1) return "Fail SubOfSilent.foo(): Int"
+    if (SubOfSilent().foo() != 3L) return "Fail SubOfSilent.foo(): Long"
+    if ((SubOfSilent() as Base).foo() != 3L) return "Fail SubOfSilent.foo() via Base"
+
+    if ((SubOfSilentHidden() as IInt).foo() != 10) return "Fail SubOfSilentHidden.foo(): Int"
+    if (SubOfSilentHidden().foo() != 2L) return "Fail SubOfSilentHidden.foo(): Long"
+
+    if ((SubOfSilentGeneric() as IGeneric<String>).foo() != "a") return "Fail SubOfSilentGeneric.foo(): T"
+    if (SubOfSilentGeneric().foo() != listOf("b")) return "Fail SubOfSilentGeneric.foo(): List<T>"
+
+    if ((SubOfSilentMixed() as IInt).foo() != 1) return "Fail SubOfSilentMixed.foo(): Int"
+    if ((SubOfSilentMixed() as OtherLong).foo() != 5L) return "Fail SubOfSilentMixed.foo() via OtherLong"
+    if ((SubOfSilentMixed() as Base).foo() != 5L) return "Fail SubOfSilentMixed.foo() via Base"
 
     return "OK"
 }

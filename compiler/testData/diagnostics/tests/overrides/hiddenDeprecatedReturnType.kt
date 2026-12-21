@@ -1,5 +1,5 @@
 // RUN_PIPELINE_TILL: FRONTEND
-// SCOPE_DUMP: Derived:foo, DerivedOld:foo, SubOfDerived:foo, DerivedImplicit:foo, DerivedCovariant:foo, DerivedGeneric:foo, Diamond:foo, TwoOpen:foo, TwoAbstract:foo, Impl:foo, Impl3:foo, DerivedWithUnrelated:foo, NoOverride:foo, Mixed:foo, MixedOverride:foo, Derived3:foo
+// SCOPE_DUMP: Derived:foo, DerivedOld:foo, SubOfDerived:foo, DerivedImplicit:foo, DerivedCovariant:foo, DerivedGeneric:foo, Diamond:foo, TwoOpen:foo, TwoAbstract:foo, Impl:foo, Impl3:foo, DerivedWithUnrelated:foo, NoOverride:foo, Mixed:foo, MixedOverride:foo, Derived3:foo, Silent:foo, SubOfSilent:foo, SubOfSilentHidden:foo, SubOfSilentImplicit:foo, SilentGeneric:foo, SubOfSilentGeneric:foo, SilentMixed:foo, SubOfSilentMixed:foo, AddsHidden:foo, SubOfAddsHidden:foo, AddsHiddenOverride:foo, SubOfAddsHiddenOverride:foo, AddsHiddenWithOverride:foo, SubOfAddsHiddenWithOverride:foo, SubOfAddsHiddenWithOverrideHidden:foo, MigratedReturnType:foo, SubOfMigratedReturnType:foo, SubOfMigratedReturnTypeHidden:foo
 
 open class Base {
     @Deprecated("", level = DeprecationLevel.HIDDEN)
@@ -137,6 +137,95 @@ class Mixed : Base(), OtherLong
 // Overrides Base.foo(): Long and OtherLong.foo(), hidden foo(): Int is inherited
 class MixedOverride : Base(), OtherLong {
     override fun foo(): Long = 5
+}
+
+// Inherits Base's hidden overload set without declaring anything
+open class Silent : Base()
+
+// Overrides only foo(): Long, hidden foo(): Int is inherited
+class SubOfSilent : Silent() {
+    override fun foo(): Long = 3
+}
+
+// Overrides only hidden foo(): Int, foo(): Long is inherited
+class SubOfSilentHidden : Silent() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 3
+}
+
+// Implicit return type: don't know what to override
+class SubOfSilentImplicit : Silent() {
+    <!NOTHING_TO_OVERRIDE!>override<!> fun foo() = 5L
+}
+
+open class SilentGeneric : BaseGeneric<String>()
+
+// Overrides only substituted foo(): List<String>
+class SubOfSilentGeneric : SilentGeneric() {
+    override fun foo(): List<String> = null!!
+}
+
+open class SilentMixed : Base(), OtherLong
+
+// Overrides the intersection of Base.foo(): Long and OtherLong.foo(), hidden foo(): Int is inherited
+class SubOfSilentMixed : SilentMixed() {
+    override fun foo(): Long = 5
+}
+
+open class Plain {
+    open fun foo(): Int = 1
+}
+
+// Only adds a hidden overload: it has the same signature as the inherited foo(): Int
+open class AddsHidden : Plain() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    open fun <!VIRTUAL_MEMBER_HIDDEN!>foo<!>(): Long = 2
+}
+
+class SubOfAddsHidden : AddsHidden() {
+    override fun <!OVERRIDE_DEPRECATION!>foo<!>(): <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>Int<!> = 3
+}
+
+// Same, but with an explicit override modifier
+open class AddsHiddenOverride : Plain() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>Long<!> = 2
+}
+
+class SubOfAddsHiddenOverride : AddsHiddenOverride() {
+    override fun <!OVERRIDE_DEPRECATION!>foo<!>(): <!RETURN_TYPE_MISMATCH_ON_OVERRIDE!>Int<!> = 3
+}
+
+// Overrides the inherited foo(): Int and adds a hidden foo(): Long next to it
+open class AddsHiddenWithOverride : Plain() {
+    override fun foo(): Int = 2
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    open fun foo(): Long = 3
+}
+
+class SubOfAddsHiddenWithOverride : AddsHiddenWithOverride() {
+    override fun foo(): Int = 4
+}
+
+class SubOfAddsHiddenWithOverrideHidden : AddsHiddenWithOverride() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Long = 4
+}
+
+// Hides the inherited foo(): Int and adds a new foo(): Long
+open class MigratedReturnType : Plain() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 2
+    open fun foo(): Long = 3
+}
+
+class SubOfMigratedReturnType : MigratedReturnType() {
+    override fun foo(): Long = 4
+}
+
+class SubOfMigratedReturnTypeHidden : MigratedReturnType() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 4
 }
 
 open class Base3 {

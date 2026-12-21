@@ -74,6 +74,70 @@ class MixedOverride : Base(), OtherLong {
     override fun foo(): Long = 5
 }
 
+// Inherits Base's hidden overload set without declaring anything
+open class Silent : Base()
+
+// Overrides only foo(): Long, hidden foo(): Int is inherited
+class SubOfSilent : Silent() {
+    override fun foo(): Long = 3
+}
+
+// Overrides only hidden foo(): Int, foo(): Long is inherited
+class SubOfSilentHidden : Silent() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 3
+}
+
+open class SilentGeneric : BaseGeneric<String>("a")
+
+// Overrides only substituted foo(): List<String>
+class SubOfSilentGeneric : SilentGeneric() {
+    override fun foo(): List<String> = listOf("b")
+}
+
+open class SilentMixed : Base(), OtherLong
+
+// Overrides the intersection of Base.foo(): Long and OtherLong.foo(), hidden foo(): Int is inherited
+class SubOfSilentMixed : SilentMixed() {
+    override fun foo(): Long = 5
+}
+
+open class Plain {
+    open fun foo(): Int = 1
+}
+
+// Overrides the inherited foo(): Int and adds a hidden foo(): Long next to it
+open class AddsHiddenWithOverride : Plain() {
+    override fun foo(): Int = 2
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    open fun foo(): Long = 3
+}
+
+class SubOfAddsHiddenWithOverride : AddsHiddenWithOverride() {
+    override fun foo(): Int = 4
+}
+
+class SubOfAddsHiddenWithOverrideHidden : AddsHiddenWithOverride() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Long = 4
+}
+
+// Hides the inherited foo(): Int and adds a new foo(): Long
+open class MigratedReturnType : Plain() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 2
+    open fun foo(): Long = 3
+}
+
+class SubOfMigratedReturnType : MigratedReturnType() {
+    override fun foo(): Long = 4
+}
+
+class SubOfMigratedReturnTypeHidden : MigratedReturnType() {
+    @Deprecated("", level = DeprecationLevel.HIDDEN)
+    override fun foo(): Int = 4
+}
+
 // Calls the JVM method foo with the given return type, works for hidden members too
 fun Any.callFoo(returnType: Class<*>): Any? =
     javaClass.methods.single { it.name == "foo" && it.parameterTypes.isEmpty() && it.returnType == returnType }.invoke(this)
@@ -110,6 +174,32 @@ fun box(): String {
     if (MixedOverride().callFoo(int) != 1) return "Fail MixedOverride.foo(): Int"
     if ((MixedOverride() as OtherLong).foo() != 5L) return "Fail MixedOverride.foo() via OtherLong"
     if ((MixedOverride() as Base).foo() != 5L) return "Fail MixedOverride.foo() via Base"
+
+    if (SubOfSilent().callFoo(int) != 1) return "Fail SubOfSilent.foo(): Int"
+    if (SubOfSilent().callFoo(long) != 3L) return "Fail SubOfSilent.foo(): Long"
+    if ((SubOfSilent() as Base).foo() != 3L) return "Fail SubOfSilent.foo() via Base"
+
+    if (SubOfSilentHidden().callFoo(int) != 3) return "Fail SubOfSilentHidden.foo(): Int"
+    if (SubOfSilentHidden().callFoo(long) != 2L) return "Fail SubOfSilentHidden.foo(): Long"
+
+    if (SubOfSilentGeneric().callFoo(Any::class.java) != "a") return "Fail SubOfSilentGeneric.foo(): T"
+    if (SubOfSilentGeneric().callFoo(List::class.java) != listOf("b")) return "Fail SubOfSilentGeneric.foo(): List<T>"
+
+    if (SubOfSilentMixed().callFoo(int) != 1) return "Fail SubOfSilentMixed.foo(): Int"
+    if ((SubOfSilentMixed() as OtherLong).foo() != 5L) return "Fail SubOfSilentMixed.foo() via OtherLong"
+    if ((SubOfSilentMixed() as Base).foo() != 5L) return "Fail SubOfSilentMixed.foo() via Base"
+
+    if ((SubOfAddsHiddenWithOverride() as Plain).foo() != 4) return "Fail SubOfAddsHiddenWithOverride.foo() via Plain"
+    if (SubOfAddsHiddenWithOverride().callFoo(long) != 3L) return "Fail SubOfAddsHiddenWithOverride.foo(): Long"
+
+    if ((SubOfAddsHiddenWithOverrideHidden() as Plain).foo() != 2) return "Fail SubOfAddsHiddenWithOverrideHidden.foo() via Plain"
+    if (SubOfAddsHiddenWithOverrideHidden().callFoo(long) != 4L) return "Fail SubOfAddsHiddenWithOverrideHidden.foo(): Long"
+
+    if ((SubOfMigratedReturnType() as Plain).foo() != 2) return "Fail SubOfMigratedReturnType.foo() via Plain"
+    if ((SubOfMigratedReturnType() as MigratedReturnType).foo() != 4L) return "Fail SubOfMigratedReturnType.foo(): Long"
+
+    if ((SubOfMigratedReturnTypeHidden() as Plain).foo() != 4) return "Fail SubOfMigratedReturnTypeHidden.foo() via Plain"
+    if (SubOfMigratedReturnTypeHidden().foo() != 3L) return "Fail SubOfMigratedReturnTypeHidden.foo(): Long"
 
     return "OK"
 }
